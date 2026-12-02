@@ -33,11 +33,16 @@ import sys
 import time
 from collections import deque
 from itertools import product
+from fractions import Fraction
 
 __version__ = "0.2.0"
 __all__ = ["World", "load"]
 
 ENUM_CAP = 20000  # max tuples enumerated per constraint revision
+
+
+def _finite_number(value):
+    return type(value) is int or (isinstance(value, float) and math.isfinite(value))
 
 
 # ─────────────────────────── constraints ────────────────────────────
@@ -211,7 +216,14 @@ class World:
         """Global linear constraint: sum(coef*var) op rhs, op in <=, >=, ==."""
         if op not in ("<=", ">=", "=="):
             raise ValueError("op must be '<=', '>=' or '=='")
+        if not isinstance(terms, dict) or any(not _finite_number(c) for c in terms.values()):
+            raise ValueError("linear coefficients must be finite real numbers")
+        if not _finite_number(rhs):
+            raise ValueError("linear rhs must be a finite real number")
         scope = self._scope(list(terms))
+        for variable in scope:
+            if any(not _finite_number(value) for value in self._dom[variable]):
+                raise ValueError(f"linear variable {variable!r} must have a finite numeric domain")
         self._cons.append(_Linear(scope, [terms[v] for v in scope], op, rhs, label))
         return self
 
@@ -251,7 +263,14 @@ class World:
         try:
             return sorted(values)
         except TypeError:
-            return list(values)
+            return sorted(
+                values,
+                key=lambda value: (
+                    type(value).__module__,
+                    type(value).__qualname__,
+                    repr(value),
+                ),
+            )
 
     def _search(self, dom, by_var):
         pending = [v for v in dom if len(dom[v]) > 1]
@@ -319,10 +338,13 @@ class World:
         for v in objective:
             if v not in self._dom:
                 raise KeyError(f"undeclared variable {v!r}")
+        for variable, coefficient in objective.items():
+            if not _finite_number(coefficient):
+                raise ValueError("objective coefficients must be finite real numbers")
+            if any(not _finite_number(value) for value in self._dom[variable]):
+                raise ValueError(f"objective variable {variable!r} must have a finite numeric domain")
         sign = 1 if maximize else -1
         obj = {v: sign * c for v, c in objective.items()}  # always maximise internally
-        integral = all(isinstance(c, int) for c in obj.values()) and all(
-            isinstance(x, int) for v in obj for x in self._dom[v])
         by_var = self._index()
         lin = []
         for con in self._cons:
@@ -331,6 +353,14 @@ class World:
                     lin.append((con.scope, con.coef, con.rhs))
                 if con.op in (">=", "=="):
                     lin.append((con.scope, tuple(-a for a in con.coef), -con.rhs))
+        # Integer bounds are kept exact. Floating-point bounds are used only
+        # to choose branches; they never prune a subtree.
+        integral = (
+            all(type(c) is int for c in obj.values())
+            and all(type(x) is int for v in obj for x in self._dom[v])
+            and all(type(a) is int for _, coef, rhs in lin for a in coef)
+            and all(type(rhs) is int for _, _, rhs in lin)
+        )
         dom = dict(self._dom)
         best = [None, None]
         old = sys.getrecursionlimit()
@@ -352,20 +382,22 @@ class World:
                     if a > 0 and c > 0:
                         cap -= a * lo; val += c * lo
                         if hi > lo:
-                            items.append((c / a, a, c, hi - lo, v))
+                            ratio = Fraction(c, a) if integral else c / a
+                            items.append((ratio, a, c, hi - lo, v))
                     elif a > 0:
                         cap -= a * lo; val += c * lo
                     else:
                         cap -= a * hi; val += max(c * lo, c * hi)
                 if cap < 0:
                     return NEG, None
-                items.sort(reverse=True)
+                items.sort(key=lambda item: (item[0], item[1], item[2], item[3], repr(item[4])), reverse=True)
                 cvar = None
                 for _, a, c, span, v in items:
                     if a * span <= cap:
                         cap -= a * span; val += c * span
                     else:
-                        val += c * cap / a; cvar = v
+                        val += Fraction(c * cap, a) if integral else c * cap / a
+                        cvar = v
                         break
                 if val < top:
                     top, crit = val, cvar
@@ -376,7 +408,9 @@ class World:
                 return False
             if b == NEG:
                 return True
-            return (math.floor(b + 1e-9) if integral else b) <= best[1]
+            if not integral:
+                return False
+            return b <= best[1]
 
         def rec(d):
             b, crit = bound_info(d)
@@ -783,6 +817,19 @@ def tests():
         assert sum(wt[int(v[1:])] * x for v, x in sol.items()) <= cap
         sol2, val2 = k.optimize({v: -c for v, c in obj.items()}, maximize=False)
         assert val2 == -dp[cap]
+    # Integer branch-and-bound must not round large objective values through float.
+    large = World("large-integer-optimum").vars(["x", "y"], [0, 1])
+    large.forbid(["x", "y"], lambda x, y: x == y)
+    solution, value = large.optimize({"x": 10**18, "y": 10**18 + 1})
+    assert value == 10**18 + 1 and solution == {"x": 0, "y": 1}
+
+    # Non-finite numeric inputs must be rejected before propagation/search.
+    try:
+        World("bad-linear").var("x", [0, 1]).linear({"x": float("nan")}, "<=", 1)
+        raise AssertionError("non-finite linear coefficient was accepted")
+    except ValueError:
+        pass
+
     # the Forbid language
     out = []
     run_text(KNAPSACK_TEXT, out.append)
