@@ -6,7 +6,7 @@ You do not write an algorithm. You FORBID worlds. What survives is the answer.
 
 A real constraint engine in one file, zero dependencies:
 
-  • generalized arc consistency (GAC) on any-arity constraints
+  • generalized arc consistency (GAC) on bounded extensional constraints (up to ENUM_CAP tuples)
   • global constraints: all_different (pigeonhole + hidden singles),
     linear sums (<=, >=, ==) with bounds propagation
   • MRV + degree search with forward checking
