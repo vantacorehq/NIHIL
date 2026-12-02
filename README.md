@@ -28,7 +28,7 @@ w.count()    # every surviving world
 
 | Capability | What it does |
 |---|---|
-| **GAC propagation** | generalized arc consistency on constraints of any arity |
+| **GAC propagation** | full support filtering for extensional constraints up to `ENUM_CAP` (20,000 tuples); larger scopes defer to search |
 | **`all_different`** | singleton elimination, pigeonhole failure, hidden singles |
 | **`linear`** | `Σ cᵢxᵢ  ≤ / ≥ / ==  rhs` with bounds propagation |
 | **Search** | MRV + degree ordering, forward checking, lazy generator of all worlds |
@@ -89,7 +89,7 @@ python fixpoint.py         # Deutsch fixed-point emulation
 
 ## ▤ Roadmap
 
-- [x] GAC engine, global `all_different` and `linear`
+- [x] bounded GAC engine, global `all_different` and bounds-consistent `linear`
 - [x] Branch & bound optimiser with LP bounds
 - [x] Branch / merge / diff of worlds
 - [x] Forbid language and CLI
