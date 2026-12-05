@@ -289,8 +289,18 @@ class World:
 
     # ---- observing worlds -------------------------------------------------------
     def carve(self, limit=None):
-        """Lazily yield every surviving world (dict var → value)."""
+        """Lazily yield every surviving world (dict var → value).
+
+        limit is the maximum number of worlds to yield. Zero yields none;
+        negative values and non-integers are rejected.
+        """
+        if limit is not None and (
+            not isinstance(limit, int) or isinstance(limit, bool) or limit < 0
+        ):
+            raise ValueError("limit must be a non-negative integer or None")
         self.stats = {"nodes": 0, "fails": 0, "seconds": 0.0}
+        if limit == 0:
+            return
         t0 = time.perf_counter()
         old = sys.getrecursionlimit()
         sys.setrecursionlimit(max(old, 20000))
@@ -464,6 +474,10 @@ class World:
 
     def diff(self, other, limit=100000):
         """How two realities differ: worlds only in self, only in other, in both."""
+        if not isinstance(other, World):
+            raise TypeError("other must be a World")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+            raise ValueError("limit must be a non-negative integer")
         key = lambda w: frozenset(w.items())
         A = {key(w): w for w in self.carve(limit)}
         B = {key(w): w for w in other.carve(limit)}
@@ -828,6 +842,26 @@ def tests():
         World("bad-linear").var("x", [0, 1]).linear({"x": float("nan")}, "<=", 1)
         raise AssertionError("non-finite linear coefficient was accepted")
     except ValueError:
+        pass
+
+    # Enumeration limits are strict and zero means no results.
+    limited = World("limited").var("x", [1, 2])
+    assert list(limited.carve(0)) == []
+    assert limited.count(0) == 0
+    assert limited.best(lambda world: world["x"], limit=0) == (None, None)
+    assert limited.diff(limited, limit=0) == {
+        "only_self": [], "only_other": [], "both": []
+    }
+    for bad_limit in (-1, 1.5, True, "2"):
+        try:
+            limited.count(bad_limit)
+            raise AssertionError(f"invalid limit accepted: {bad_limit!r}")
+        except ValueError:
+            pass
+    try:
+        limited.diff({}, limit=1)
+        raise AssertionError("diff accepted a non-World operand")
+    except TypeError:
         pass
 
     # the Forbid language
