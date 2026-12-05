@@ -623,7 +623,7 @@ def run_text(text: str, out=print):
     out(f"⟁ {w.name}: {len(w._dom)} variables, {len(w._cons)} bans")
     if objective:
         sol, val = w.optimize(*objective)
-        out(f"  optimum = {val}\n  {sol}" if sol else "  no world survives (∅)")
+        out(f"  optimum = {val}\n  {sol}" if sol is not None else "  no world survives (∅)")
     elif goal == "count":
         out(f"  surviving worlds: {w.count()}")
     elif goal == "all":
@@ -635,7 +635,7 @@ def run_text(text: str, out=print):
         out(f"  total: {n}")
     else:
         s = w.first()
-        out(f"  {s}" if s else "  no world survives (∅)")
+        out(f"  {s}" if s is not None else "  no world survives (∅)")
     out(f"  [nodes={w.stats['nodes']} fails={w.stats['fails']} time={w.stats['seconds']*1000:.1f} ms]")
 
 
@@ -880,6 +880,16 @@ def tests():
         raise AssertionError("diff accepted a non-World operand")
     except TypeError:
         pass
+
+    # Empty worlds have one valid assignment: the empty mapping. Do not
+    # confuse that solution with an unsatisfiable problem in CLI output.
+    empty_out = []
+    run_text("world empty\nsolve first", empty_out.append)
+    assert "{}" in "\n".join(empty_out)
+    empty_opt_out = []
+    run_text("world empty\nmaximize 0\nsolve first", empty_opt_out.append)
+    assert "optimum = 0" in "\n".join(empty_opt_out)
+    assert "{}" in "\n".join(empty_opt_out)
 
     # the Forbid language
     out = []
