@@ -273,19 +273,25 @@ class World:
             )
 
     def _search(self, dom, by_var):
-        pending = [v for v in dom if len(dom[v]) > 1]
-        if not pending:
-            yield {v: next(iter(d)) for v, d in dom.items()}
-            return
-        v = min(pending, key=lambda u: (len(dom[u]), -len(by_var[u])))
-        for x in self._ordered(dom[v]):
-            nd = dict(dom)
-            nd[v] = frozenset([x])
-            self.stats["nodes"] += 1
-            if self._propagate(nd, by_var, [v]):
-                yield from self._search(nd, by_var)
-            else:
-                self.stats["fails"] += 1
+        # An explicit stack avoids Python recursion limits and keeps search
+        # independent of the process-global recursion limit.
+        stack = [dom]
+        while stack:
+            current = stack.pop()
+            pending = [v for v in current if len(current[v]) > 1]
+            if not pending:
+                yield {v: next(iter(d)) for v, d in current.items()}
+                continue
+            v = min(pending, key=lambda u: (len(current[u]), -len(by_var[u])))
+            # Reverse push order so the smallest value is explored first.
+            for x in reversed(self._ordered(current[v])):
+                child = dict(current)
+                child[v] = frozenset([x])
+                self.stats["nodes"] += 1
+                if self._propagate(child, by_var, [v]):
+                    stack.append(child)
+                else:
+                    self.stats["fails"] += 1
 
     # ---- observing worlds -------------------------------------------------------
     def carve(self, limit=None):
@@ -302,8 +308,6 @@ class World:
         if limit == 0:
             return
         t0 = time.perf_counter()
-        old = sys.getrecursionlimit()
-        sys.setrecursionlimit(max(old, 20000))
         try:
             by_var = self._index()
             dom = dict(self._dom)
@@ -317,7 +321,6 @@ class World:
                     return
         finally:
             self.stats["seconds"] = time.perf_counter() - t0
-            sys.setrecursionlimit(old)
 
     def first(self):
         return next(self.carve(1), None)
@@ -373,8 +376,6 @@ class World:
         )
         dom = dict(self._dom)
         best = [None, None]
-        old = sys.getrecursionlimit()
-        sys.setrecursionlimit(max(old, 20000))
         NEG = float("-inf")
 
         def bound_info(d):
@@ -422,36 +423,40 @@ class World:
                 return False
             return b <= best[1]
 
-        def rec(d):
-            b, crit = bound_info(d)
-            if cannot_beat(b):
-                return
-            pending = [v for v in d if len(d[v]) > 1]
-            if not pending:
-                w = {v: next(iter(s)) for v, s in d.items()}
-                val = sum(c * w[v] for v, c in obj.items())
-                if best[1] is None or val > best[1]:
-                    best[0], best[1] = w, val
-                return
-            if crit is not None and len(d[crit]) > 1:
-                v = crit
-            else:
-                v = min(pending, key=lambda u: (len(d[u]), -len(by_var[u])))
-            c = obj.get(v, 0)
-            for x in sorted(d[v], key=lambda x: -c * x):  # most promising value first
-                nd = dict(d)
-                nd[v] = frozenset([x])
-                self.stats["nodes"] += 1
-                if self._propagate(nd, by_var, [v]):
-                    rec(nd)
-                else:
-                    self.stats["fails"] += 1
-
         try:
             if self._propagate(dom, by_var):
-                rec(dom)
+                stack = [dom]
+                while stack:
+                    current = stack.pop()
+                    b, crit = bound_info(current)
+                    if cannot_beat(b):
+                        continue
+                    pending = [v for v in current if len(current[v]) > 1]
+                    if not pending:
+                        world = {v: next(iter(values)) for v, values in current.items()}
+                        value = sum(c * world[v] for v, c in obj.items())
+                        if best[1] is None or value > best[1]:
+                            best[0], best[1] = world, value
+                        continue
+                    if crit is not None and len(current[crit]) > 1:
+                        variable = crit
+                    else:
+                        variable = min(
+                            pending, key=lambda u: (len(current[u]), -len(by_var[u]))
+                        )
+                    coefficient = obj.get(variable, 0)
+                    ordered = sorted(
+                        current[variable], key=lambda value: -coefficient * value
+                    )
+                    for value in reversed(ordered):
+                        child = dict(current)
+                        child[variable] = frozenset([value])
+                        self.stats["nodes"] += 1
+                        if self._propagate(child, by_var, [variable]):
+                            stack.append(child)
+                        else:
+                            self.stats["fails"] += 1
         finally:
-            sys.setrecursionlimit(old)
             self.stats["seconds"] = time.perf_counter() - t0
         if best[0] is None:
             return None, None
@@ -831,6 +836,18 @@ def tests():
         assert sum(wt[int(v[1:])] * x for v, x in sol.items()) <= cap
         sol2, val2 = k.optimize({v: -c for v, c in obj.items()}, maximize=False)
         assert val2 == -dp[cap]
+    # Deep searches must not mutate the process-global recursion limit or
+    # depend on Python's recursive call stack.
+    import sys
+    recursion_limit = sys.getrecursionlimit()
+    deep = World("deep-search").vars([f"x{i}" for i in range(1500)], [0, 1])
+    deep_solution = deep.first()
+    assert deep_solution is not None and len(deep_solution) == 1500
+    assert sys.getrecursionlimit() == recursion_limit
+    deep_optimum, deep_value = deep.optimize({f"x{i}": 0 for i in range(1500)})
+    assert deep_optimum is not None and len(deep_optimum) == 1500 and deep_value == 0
+    assert sys.getrecursionlimit() == recursion_limit
+
     # Integer branch-and-bound must not round large objective values through float.
     large = World("large-integer-optimum").vars(["x", "y"], [0, 1])
     large.forbid(["x", "y"], lambda x, y: x == y)
