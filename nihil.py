@@ -917,6 +917,12 @@ def tests():
     assert "optimum = 0" in "\n".join(empty_opt_out)
     assert "{}" in "\n".join(empty_opt_out)
 
+    # Hash characters inside quoted string literals are not comments.
+    quoted_hash, _, _ = load('var x in 1..3\\nforbid x == "1#2"')
+    assert quoted_hash.count() == 3
+    quoted_quote, _, _ = load("var x in 1..3\\nforbid x == '1\\\\' # comment")
+    assert quoted_quote.count() == 3
+
     # the Forbid language
     out = []
     run_text(KNAPSACK_TEXT, out.append)
