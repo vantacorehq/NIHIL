@@ -579,6 +579,25 @@ def _try_linear(w, expr):
         return False
 
 
+def _strip_comment(line: str) -> str:
+    """Remove a Forbid-language comment without truncating quoted strings."""
+    quote = None
+    escaped = False
+    for i, char in enumerate(line):
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "#":
+            return line[:i]
+    return line
+
+
 def load(text: str):
     """Parse Forbid-language text → (World, goal, objective|None).
 
@@ -590,7 +609,7 @@ def load(text: str):
     """
     w, goal, objective = World("world"), "first", None
     for raw in text.splitlines():
-        line = raw.split("#")[0].strip()
+        line = _strip_comment(raw).strip()
         if not line:
             continue
         kw, _, rest = line.partition(" ")
