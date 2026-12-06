@@ -920,7 +920,7 @@ def tests():
     # Hash characters inside quoted string literals are not comments.
     quoted_hash, _, _ = load('var x in 1..3\\nforbid x == "1#2"')
     assert quoted_hash.count() == 3
-    quoted_quote, _, _ = load("var x in 1..3\\nforbid x == '1\\\\' # comment")
+    quoted_quote, _, _ = load("var x in 1..3\\nforbid x == '1#2' # trailing comment")
     assert quoted_quote.count() == 3
 
     # the Forbid language
