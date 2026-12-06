@@ -806,6 +806,11 @@ def bench(repeat=3):
 
 
 def tests():
+    try:
+        knapsack([1, 2], [10], 2)
+        raise AssertionError("knapsack accepted mismatched weights and values")
+    except ValueError:
+        pass
     assert queens(8).count() == 92 and queens(6).count() == 4
     s = sudoku(HARDEST).first()
     for i in range(9):
