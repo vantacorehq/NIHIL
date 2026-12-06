@@ -693,6 +693,8 @@ def magic_square(n):
 
 
 def knapsack(weights, values, cap):
+    if len(weights) != len(values):
+        raise ValueError("weights and values must have the same length")
     w = World("knapsack")
     names = [f"i{k}" for k in range(len(weights))]
     w.vars(names, [0, 1])
