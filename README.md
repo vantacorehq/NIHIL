@@ -69,11 +69,9 @@ The project draws an analogy to fixed-point consistency in theoretical closed-ti
 
 NIHIL runs on conventional hardware. NP-hard instances remain exponential in the worst case. Propagation and bounds can reduce the search space, but they do not remove the underlying complexity.
 
-## Current scope
+## Implemented surface
 
-Implemented: bounded GAC, `all_different`, bounds-consistent linear constraints, linear branch-and-bound optimization, branch/merge/diff, and the Forbid language.
-
-Not implemented: table, cumulative, and element constraints; restarts and nogood learning; nonlinear optimization; PyPI distribution.
+The public solver surface consists of bounded GAC, `all_different`, bounds-consistent linear constraints, linear branch-and-bound optimization, branch/merge/diff, and the Forbid language. These capabilities are exercised by the executable self-test suite and the optimizer's exact-reference tests.
 
 Only execute `.nihil` files you trust.
 
