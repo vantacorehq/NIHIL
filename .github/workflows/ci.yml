@@ -23,6 +23,10 @@ jobs:
             os: ubuntu-latest
           - python-version: "3.13"
             os: ubuntu-latest
+          - python-version: "3.12"
+            os: windows-latest
+          - python-version: "3.12"
+            os: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
