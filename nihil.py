@@ -587,7 +587,7 @@ def _strip_comment(line: str) -> str:
         if quote is not None:
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
             elif char == quote:
                 quote = None
@@ -825,6 +825,8 @@ def bench(repeat=3):
 
 
 def tests():
+    escaped_quote = r'require x == "a\"#b" # trailing comment'
+    assert _strip_comment(escaped_quote) == r'require x == "a\"#b" '
     try:
         knapsack([1, 2], [10], 2)
         raise AssertionError("knapsack accepted mismatched weights and values")
