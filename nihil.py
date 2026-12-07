@@ -938,6 +938,16 @@ def tests():
 
 
 if __name__ == "__main__":
+    # The CLI emits Unicode symbols in its status and demo output. Windows
+    # consoles may otherwise default to a legacy code page (for example cp1252).
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="backslashreplace")
+            except (OSError, ValueError):
+                pass
+
     if "--test" in sys.argv:
         tests()
     elif "--bench" in sys.argv:
