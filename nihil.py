@@ -975,11 +975,11 @@ def tests():
         "forbid x ** y == 1",
     ):
         try:
-            load("var x in 1..3\\n" + unsafe)
+            load("var x in 1..3\n" + unsafe)
             raise AssertionError(f"unsafe expression was accepted: {unsafe}")
         except ValueError:
             pass
-    ranged, _, _ = load("var x in 1..3\\nforbid sum(range(20001)) == x")
+    ranged, _, _ = load("var x in 1..3\nforbid sum(range(20001)) == x")
     try:
         ranged.first()
         raise AssertionError("oversized range was evaluated")
