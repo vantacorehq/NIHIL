@@ -49,7 +49,7 @@ maximize 24*a + 13*b + 23*c + 15*d + 16*e
 python nihil.py run knapsack.nihil
 ```
 
-The parser supports `world`, variable ranges, `all_different`, `require`, `forbid`, `maximize`, `minimize`, and `solve first|count|all`. Expressions are parsed through a restricted AST; attribute access and arbitrary function calls are not available. Integer-linear requirements are compiled into the linear global constraint.
+The parser supports `world`, variable ranges, `all_different`, `require`, `forbid`, `maximize`, `minimize`, and `solve first|count|all`. Constraint expressions use an explicit AST allowlist: attribute access, indexing, comprehensions, assignment expressions, and arbitrary calls are rejected. Expressions are capped at 4,096 characters / 128 syntax nodes; `range()` is capped at `ENUM_CAP`. Integer-linear requirements are compiled into the linear global constraint.
 
 ## Run and verify
 
