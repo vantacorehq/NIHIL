@@ -497,17 +497,52 @@ class World:
 
 
 # ═════════════════════ the "Forbid" language .nihil ═════════════════════
-_SAFE_CALLS = {"abs": abs, "min": min, "max": max, "sum": sum, "len": len, "range": range}
+def _safe_range(*args):
+    values = range(*args)
+    try:
+        size = len(values)
+    except OverflowError as error:
+        raise ValueError("range in a constraint exceeds the enumeration cap") from error
+    if size > ENUM_CAP:
+        raise ValueError(f"range in a constraint exceeds ENUM_CAP ({ENUM_CAP})")
+    return values
+
+
+_SAFE_CALLS = {"abs": abs, "min": min, "max": max, "sum": sum, "len": len, "range": _safe_range}
+_EXPR_NODES = {
+    ast.Expression, ast.BoolOp, ast.BinOp, ast.UnaryOp, ast.Compare,
+    ast.Name, ast.Constant, ast.Call, ast.Load, ast.And, ast.Or, ast.Not,
+    ast.UAdd, ast.USub, ast.Invert, ast.Add, ast.Sub, ast.Mult, ast.Div,
+    ast.FloorDiv, ast.Mod, ast.Pow, ast.BitAnd, ast.BitOr, ast.BitXor,
+    ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn,
+    ast.Is, ast.IsNot, ast.List, ast.Tuple, ast.Set,
+}
 
 
 def _compile(expr: str, declared):
-    tree = ast.parse(expr.strip(), mode="eval")
+    expr = expr.strip()
+    if len(expr) > 4096:
+        raise ValueError("constraint expression exceeds 4096 characters")
+    tree = ast.parse(expr, mode="eval")
+    nodes = list(ast.walk(tree))
+    if len(nodes) > 128:
+        raise ValueError("constraint expression exceeds 128 syntax nodes")
     scope = []
-    for n in ast.walk(tree):
-        if isinstance(n, (ast.Attribute, ast.Lambda, ast.Subscript, ast.Await, ast.Yield)):
+    for n in nodes:
+        if type(n) not in _EXPR_NODES:
             raise ValueError(f"construct not allowed in expression: {expr!r}")
-        if isinstance(n, ast.Call) and not (isinstance(n.func, ast.Name) and n.func.id in _SAFE_CALLS):
-            raise ValueError(f"call not allowed in expression: {expr!r}")
+        if isinstance(n, ast.Call):
+            if not isinstance(n.func, ast.Name) or n.func.id not in _SAFE_CALLS or n.keywords:
+                raise ValueError(f"call not allowed in expression: {expr!r}")
+        if isinstance(n, ast.Constant):
+            value = n.value
+            if not (value is None or type(value) in (bool, int, float, str)):
+                raise ValueError(f"constant type not allowed in expression: {expr!r}")
+            if type(value) is int and value.bit_length() > 256:
+                raise ValueError("integer literal exceeds 256 bits")
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow):
+            if not isinstance(n.right, ast.Constant) or type(n.right.value) is not int or abs(n.right.value) > 16:
+                raise ValueError("exponent must be an integer literal between -16 and 16")
         if isinstance(n, ast.Name) and n.id in declared and n.id not in scope:
             scope.append(n.id)
         elif isinstance(n, ast.Name) and n.id not in declared and n.id not in _SAFE_CALLS:
@@ -932,6 +967,22 @@ def tests():
     try:
         load("var x in 1..3\nrequire __import__('os').system('x') == 0")
         raise AssertionError("unsafe expression was accepted")
+    except ValueError:
+        pass
+    for unsafe in (
+        "forbid [x for x in range(3)] == []",
+        "forbid (x := 1) == 1",
+        "forbid x ** y == 1",
+    ):
+        try:
+            load("var x in 1..3\\n" + unsafe)
+            raise AssertionError(f"unsafe expression was accepted: {unsafe}")
+        except ValueError:
+            pass
+    ranged, _, _ = load("var x in 1..3\\nforbid sum(range(20001)) == x")
+    try:
+        ranged.first()
+        raise AssertionError("oversized range was evaluated")
     except ValueError:
         pass
     print("all tests passed ✔")
