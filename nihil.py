@@ -348,16 +348,22 @@ class World:
         """
         self.stats = {"nodes": 0, "fails": 0, "seconds": 0.0}
         t0 = time.perf_counter()
+        offset = objective.get(None, 0)
+        if not _finite_number(offset):
+            raise ValueError("objective constant must be a finite real number")
         for v in objective:
-            if v not in self._dom:
+            if v is not None and v not in self._dom:
                 raise KeyError(f"undeclared variable {v!r}")
         for variable, coefficient in objective.items():
             if not _finite_number(coefficient):
                 raise ValueError("objective coefficients must be finite real numbers")
-            if any(not _finite_number(value) for value in self._dom[variable]):
+            if variable is not None and any(
+                not _finite_number(value) for value in self._dom[variable]
+            ):
                 raise ValueError(f"objective variable {variable!r} must have a finite numeric domain")
         sign = 1 if maximize else -1
-        obj = {v: sign * c for v, c in objective.items()}  # always maximise internally
+        # None carries the constant term parsed from a Forbid-language objective.
+        obj = {v: sign * c for v, c in objective.items() if v is not None}  # always maximise internally
         by_var = self._index()
         lin = []
         for con in self._cons:
@@ -460,7 +466,7 @@ class World:
             self.stats["seconds"] = time.perf_counter() - t0
         if best[0] is None:
             return None, None
-        return best[0], sign * best[1]
+        return best[0], sign * best[1] + offset
 
     # ---- Chronograph: git for possibilities ------------------------------------
     def branch(self, name=None):
@@ -662,8 +668,9 @@ def load(text: str):
             scope, fn = _compile(rest, w._dom)
             (w.forbid if kw == "forbid" else w.require)(scope, fn, rest.strip())
         elif kw in ("maximize", "minimize"):
+            # Keep the constant term so reported optimum values match the
+            # expression written by the user, not only its variable terms.
             terms = _linear(ast.parse(rest.strip(), mode="eval"))
-            terms.pop(None, None)
             objective = (terms, kw == "maximize")
         elif kw == "solve":
             goal = rest.strip() or "first"
@@ -964,6 +971,19 @@ def tests():
     out = []
     run_text(KNAPSACK_TEXT, out.append)
     assert "optimum = 51" in "\n".join(out)
+
+    # Constant terms in language objectives must be included in the reported
+    # optimum for both maximization and minimization.
+    offset_max = []
+    run_text("var x in 1..3\nmaximize 2*x + 7", offset_max.append)
+    assert "optimum = 13" in "\n".join(offset_max)
+    offset_min = []
+    run_text("var x in 1..3\nminimize 2*x + 7", offset_min.append)
+    assert "optimum = 9" in "\n".join(offset_min)
+    constant_only = []
+    run_text("world constant\nmaximize 42", constant_only.append)
+    assert "optimum = 42" in "\n".join(constant_only)
+
     try:
         load("var x in 1..3\nrequire __import__('os').system('x') == 0")
         raise AssertionError("unsafe expression was accepted")
