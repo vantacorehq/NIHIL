@@ -14,6 +14,8 @@ NIHIL models problems as finite variable domains plus constraints. Propagation r
 - World branching, merging by intersection, and constraint diffs.
 - A small declarative language, Forbid, with an AST allowlist rather than unrestricted Python evaluation.
 
+See the [solver architecture diagram](architecture.svg) for the propagation and search pipeline.
+
 ## Python API
 
 ```python
