@@ -1,42 +1,37 @@
-<p align="center">
-  <img src="banner.svg" alt="NIHIL — finite-domain constraint engine" width="100%">
-</p>
-
 # NIHIL
 
-**A finite-domain constraint engine for problems defined by what must not be true.**
+A finite-domain constraint solver with propagation, bounded search, and linear optimization.
 
-NIHIL combines domain propagation, global constraints, bounded search, and linear branch-and-bound optimization in a single dependency-free Python implementation.
+NIHIL models problems as finite variable domains plus constraints. Propagation removes values that cannot participate in a solution; search explores the remaining assignments. The implementation is dependency-free Python.
 
-## Solve a problem
+## Core capabilities
+
+- Extensional constraints with generalized arc consistency (GAC) up to `ENUM_CAP` (20,000 tuples); larger scopes are deferred to search.
+- `all_different` propagation with singleton elimination, pigeonhole failure detection, and hidden singles.
+- Bounds propagation for integer linear constraints.
+- MRV and degree-based variable ordering, forward checking, and lazy solution enumeration.
+- Branch-and-bound optimization for linear objectives, with LP-relaxation bounds and critical-variable branching.
+- World branching, merging by intersection, and constraint diffs.
+- A small declarative language, Forbid, with an AST allowlist rather than unrestricted Python evaluation.
+
+## Python API
 
 ```python
 from nihil import World
 
 world = World("triples").vars("xyz", range(1, 30))
-world.require(("x", "y", "z"), lambda x, y, z: x*x + y*y == z*z)
+world.require(("x", "y", "z"), lambda x, y, z: x * x + y * y == z * z)
 world.forbid(("x", "y"), lambda x, y: x >= y)
 
-world.first()  # {'x': 3, 'y': 4, 'z': 5}
-world.count()  # number of surviving assignments
+solution = world.first()
+count = world.count()
 ```
 
-The model declares variables and constraints. Propagation removes unsupported values; search explores only the remaining assignments.
-
-## Solver pipeline
-
-<p align="center">
-  <img src="architecture.svg" alt="NIHIL solver architecture" width="100%">
-</p>
-
-- **Extensional constraints:** generalized arc consistency (GAC) up to `ENUM_CAP` (20,000 tuples); larger scopes defer to search.
-- **`all_different`:** singleton elimination, pigeonhole failure detection, and hidden singles.
-- **`linear`:** bounds propagation for integer `Σ cᵢxᵢ ≤ / ≥ / == rhs` constraints.
-- **Search:** minimum-remaining-values (MRV) and degree ordering, forward checking, and lazy enumeration.
-- **Optimization:** branch-and-bound for linear objectives, Dantzig LP-relaxation bounds, and critical-variable branching.
-- **Chronograph:** branch, merge (intersect), and diff constraint worlds.
+The example defines a Pythagorean triple with `x < y`. `first()` returns one surviving assignment; `count()` counts the solutions.
 
 ## Forbid language
+
+Create `knapsack.nihil`:
 
 ```text
 world knapsack
@@ -45,13 +40,17 @@ require 12*a + 7*b + 11*c + 8*d + 9*e <= 26
 maximize 24*a + 13*b + 23*c + 15*d + 16*e
 ```
 
+Run it:
+
 ```bash
 python nihil.py run knapsack.nihil
 ```
 
-The parser supports `world`, variable ranges, `all_different`, `require`, `forbid`, `maximize`, `minimize`, and `solve first|count|all`. Constraint expressions use an explicit AST allowlist: attribute access, indexing, comprehensions, assignment expressions, and arbitrary calls are rejected. Expressions are capped at 4,096 characters / 128 syntax nodes; `range()` is capped at `ENUM_CAP`. Integer-linear requirements are compiled into the linear global constraint.
+The language supports `world`, variable ranges, `all_different`, `require`, `forbid`, `maximize`, `minimize`, and `solve first|count|all`. Expressions are limited to an explicit AST allowlist, 4,096 characters, and 128 syntax nodes. `range()` is capped by `ENUM_CAP`.
 
-## Run and verify
+Only execute `.nihil` files you trust.
+
+## Run and test
 
 ```bash
 python nihil.py --test
@@ -61,19 +60,17 @@ python nihil.py run knapsack.nihil
 python fixpoint.py
 ```
 
-The benchmark can be reproduced with `python nihil.py --bench`. The optimizer is checked against exact dynamic programming in the test suite.
+The optimizer is checked against exact dynamic programming in the test suite.
 
-## Theory and implementation boundary
+## Complexity and interpretation
 
-The project draws an analogy to fixed-point consistency in theoretical closed-timelike-curve models: only self-consistent states survive. The PSPACE result associated with the Deutsch/Aaronson–Watrous model belongs to that theoretical model; it is not a claim about ordinary hardware or this Python implementation.
+The project uses a fixed-point consistency analogy inspired by theoretical constraint models. This is an analogy about the solver's modeling approach, not a claim that the implementation changes the computational complexity of ordinary hardware.
 
-NIHIL runs on conventional hardware. NP-hard instances remain exponential in the worst case. Propagation and bounds can reduce the search space, but they do not remove the underlying complexity.
+NIHIL runs on conventional hardware. NP-hard instances remain exponential in the worst case. Propagation and bounds can reduce search, but do not remove worst-case complexity.
 
 ## Implemented surface
 
-The public solver surface consists of bounded GAC, `all_different`, bounds-consistent linear constraints, linear branch-and-bound optimization, branch/merge/diff, and the Forbid language. These capabilities are exercised by the executable self-test suite and the optimizer's exact-reference tests.
-
-Only execute `.nihil` files you trust.
+The public solver surface comprises bounded GAC, `all_different`, bounds-consistent linear constraints, linear branch-and-bound optimization, branch/merge/diff, and the Forbid language. These capabilities are exercised by the executable self-test suite and exact-reference optimizer tests.
 
 ## License
 
