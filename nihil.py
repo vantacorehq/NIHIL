@@ -715,6 +715,9 @@ def queens(n):
 
 
 def sudoku(grid: str):
+    """Build a 9×9 Sudoku model from exactly 81 digits or blank markers."""
+    if not isinstance(grid, str) or len(grid) != 81 or any(ch not in "0123456789." for ch in grid):
+        raise ValueError("Sudoku grid must contain exactly 81 characters from 0-9 or '.'")
     w = World("sudoku")
     for r in range(9):
         for c in range(9):
@@ -879,6 +882,18 @@ def tests():
         pass
     assert queens(8).count() == 92 and queens(6).count() == 4
     s = sudoku(HARDEST).first()
+    for invalid_grid in ("123", "0" * 80 + "x", "0" * 82):
+        try:
+            sudoku(invalid_grid)
+            raise AssertionError("malformed Sudoku grid was accepted")
+        except ValueError:
+            pass
+    for invalid_size in (0, -1, True, 1.5):
+        try:
+            magic_square(invalid_size)
+            raise AssertionError(f"invalid magic-square size was accepted: {invalid_size!r}")
+        except ValueError:
+            pass
     for i in range(9):
         assert sorted(s[f"r{i}c{c}"] for c in range(9)) == list(range(1, 10))
         assert sorted(s[f"r{r}c{i}"] for r in range(9)) == list(range(1, 10))
