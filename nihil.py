@@ -39,6 +39,7 @@ __version__ = "0.2.0"
 __all__ = ["World", "load"]
 
 ENUM_CAP = 20000  # max tuples enumerated per constraint revision
+MAX_SOURCE_BYTES = 1024 * 1024
 
 
 def _finite_number(value):
@@ -648,6 +649,8 @@ def load(text: str):
         maximize 4*a + 5*b + 6*c
         solve first            # first | count | all
     """
+    if len(text.encode("utf-8")) > MAX_SOURCE_BYTES:
+        raise ValueError(f"Forbid source exceeds the {MAX_SOURCE_BYTES}-byte limit")
     w, goal, objective = World("world"), "first", None
     for raw in text.splitlines():
         line = _strip_comment(raw).strip()
@@ -931,6 +934,13 @@ def tests():
     except ValueError:
         pass
 
+    # Forbid source files are bounded before statement parsing.
+    try:
+        load("x" * (MAX_SOURCE_BYTES + 1))
+        raise AssertionError("oversized Forbid source was accepted")
+    except ValueError as exc:
+        assert "source exceeds" in str(exc)
+
     # Enumeration limits are strict and zero means no results.
     limited = World("limited").var("x", [1, 2])
     assert list(limited.carve(0)) == []
@@ -1027,6 +1037,6 @@ if __name__ == "__main__":
             print(f"{n:32} {str(r):>8} {ms:9.1f} {nd:8d}")
     elif len(sys.argv) >= 3 and sys.argv[1] == "run":
         with open(sys.argv[2], encoding="utf-8") as fh:
-            run_text(fh.read())
+            run_text(fh.read(MAX_SOURCE_BYTES + 1))
     else:
         demos()
