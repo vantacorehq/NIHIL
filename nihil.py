@@ -746,6 +746,8 @@ def send_more_money():
 
 
 def magic_square(n):
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise ValueError("magic-square size must be a positive integer")
     w = World(f"magic-{n}x{n}")
     cells = [[f"m{r}{c}" for c in range(n)] for r in range(n)]
     flat = [x for row in cells for x in row]
