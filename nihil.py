@@ -951,6 +951,39 @@ def tests():
     except ValueError:
         pass
 
+    # Differential linear-propagation checks against exhaustive enumeration.
+    linear_rng = random.Random(0x4E4948494C)
+    linear_domain = tuple(range(-2, 4))
+    linear_names = ("a", "b", "c", "d")
+    for case in range(128):
+        coefficients = {name: linear_rng.randint(-3, 3) for name in linear_names}
+        if not any(coefficients.values()):
+            coefficients["a"] = 1
+        operator = linear_rng.choice(("<=", ">=", "=="))
+        rhs = linear_rng.randint(-8, 8)
+        candidate = World(f"linear-differential-{case}").vars(
+            linear_names, linear_domain
+        ).linear(coefficients, operator, rhs)
+        actual = {
+            tuple(solution[name] for name in linear_names)
+            for solution in candidate.carve()
+        }
+        expected = set()
+        for values in product(linear_domain, repeat=len(linear_names)):
+            total = sum(coefficients[name] * value
+                        for name, value in zip(linear_names, values))
+            valid = (
+                total <= rhs if operator == "<="
+                else total >= rhs if operator == ">="
+                else total == rhs
+            )
+            if valid:
+                expected.add(values)
+        assert actual == expected, (
+            case, coefficients, operator, rhs,
+            sorted(actual), sorted(expected)
+        )
+
     # Forbid source files are bounded before statement parsing.
     try:
         load("x" * (MAX_SOURCE_BYTES + 1))
