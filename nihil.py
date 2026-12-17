@@ -911,6 +911,10 @@ def tests():
     B = A.branch().forbid("x", lambda x: x < 4)
     assert sorted(w["x"] for w in A.merge(B).carve()) == [4, 6, 8]
     assert len(A.diff(B)["only_self"]) == 1 and len(A.diff(B)["both"]) == 3
+    ordered_left = World("left").vars(["z", "a"], [0, 1])
+    ordered_right = World("right").vars(["m", "a"], [0, 1])
+    merged_order = ordered_left.merge(ordered_right)
+    assert list(merged_order._dom) == ["z", "a", "m"]
     # linear + optimisation vs. dynamic programming
     import random
     rnd = random.Random(7)
