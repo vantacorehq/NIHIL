@@ -478,7 +478,9 @@ class World:
     def merge(self, other, name=None):
         """Intersection of two realities: variables meet, constraints add up."""
         m = World(name or f"{self.name}∩{other.name}")
-        for v in set(self._dom) | set(other._dom):
+        # Preserve declaration order instead of iterating a set: variable
+        # order breaks ties in MRV search and therefore affects first().
+        for v in dict.fromkeys((*self._dom, *other._dom)):
             a, b = self._dom.get(v), other._dom.get(v)
             m._dom[v] = a & b if a is not None and b is not None else (a if a is not None else b)
         m._cons = self._cons + other._cons
