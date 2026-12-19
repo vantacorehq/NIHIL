@@ -39,6 +39,7 @@ __version__ = "0.2.0"
 __all__ = ["World", "load"]
 
 ENUM_CAP = 20000  # max tuples enumerated per constraint revision
+MAX_DOMAIN_VALUES = 20000  # bound materialized variable domains
 MAX_SOURCE_BYTES = 1024 * 1024
 
 
@@ -182,7 +183,14 @@ class World:
 
     # ---- declaring the space -------------------------------------------------
     def var(self, name, domain):
-        self._dom[name] = frozenset(domain)
+        values = []
+        for value in domain:
+            if len(values) >= MAX_DOMAIN_VALUES:
+                raise ValueError(
+                    f"domain for {name!r} exceeds MAX_DOMAIN_VALUES ({MAX_DOMAIN_VALUES})"
+                )
+            values.append(value)
+        self._dom[name] = frozenset(values)
         return self
 
     def vars(self, names, domain):
@@ -662,9 +670,21 @@ def load(text: str):
         if kw == "world":
             w.name = rest.strip()
         elif kw == "var":
-            names, _, dom = rest.partition(" in ")
-            lo, hi = dom.strip().split("..")
-            w.vars(names.split(), range(int(lo), int(hi) + 1))
+            names, separator, dom = rest.partition(" in ")
+            if not separator or not names.split():
+                raise ValueError("var syntax is: var NAME [NAME ...] in LOW..HIGH")
+            bounds = dom.strip().split("..")
+            if len(bounds) != 2:
+                raise ValueError("variable domain must use LOW..HIGH")
+            lo, hi = map(int, bounds)
+            if hi < lo:
+                raise ValueError("variable domain upper bound must be >= lower bound")
+            size = hi - lo + 1
+            if size > MAX_DOMAIN_VALUES:
+                raise ValueError(
+                    f"variable domain exceeds MAX_DOMAIN_VALUES ({MAX_DOMAIN_VALUES})"
+                )
+            w.vars(names.split(), range(lo, hi + 1))
         elif kw == "all_different":
             w.all_different(rest.split())
         elif kw in ("forbid", "require"):
@@ -996,6 +1016,24 @@ def tests():
         raise AssertionError("oversized Forbid source was accepted")
     except ValueError as exc:
         assert "source exceeds" in str(exc)
+
+    # Materialized domains are bounded for both the public API and the DSL.
+    try:
+        World("oversized-api-domain").var("x", range(MAX_DOMAIN_VALUES + 1))
+        raise AssertionError("oversized API domain was accepted")
+    except ValueError as exc:
+        assert "MAX_DOMAIN_VALUES" in str(exc)
+    for source in (
+        f"var x in 0..{MAX_DOMAIN_VALUES}",
+        "var x in 3..1",
+    ):
+        try:
+            load(source)
+            raise AssertionError(f"invalid variable domain was accepted: {source}")
+        except ValueError:
+            pass
+    bounded, _, _ = load(f"var x in 0..{MAX_DOMAIN_VALUES - 1}")
+    assert bounded.count() == MAX_DOMAIN_VALUES
 
     # Enumeration limits are strict and zero means no results.
     limited = World("limited").var("x", [1, 2])
