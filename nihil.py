@@ -1270,20 +1270,20 @@ def tests():
 
     # Forbid parsing accepts general whitespace but rejects ambiguous or
     # malformed declarations, duplicate variables, and non-finite literals.
-    spaced, _, _ = load("world   spaced\\nvar\\tx y\\tin\\t0..1\\nrequire\\tx != y")
+    spaced, _, _ = load("world   spaced\nvar\tx y\tin\t0..1\nrequire\tx != y")
     assert spaced.count() == 2
     for invalid_source in (
         "var x-x in 0..1",
         "var class in 0..1",
         "var abs in 0..1",
         "var x x in 0..1",
-        "var x in 0..1\\nvar x in 2..3",
-        "world one\\nworld two",
+        "var x in 0..1\nvar x in 2..3",
+        "world one\nworld two",
         "all_different",
         "require",
         "maximize",
-        "var x in 0..1\\nmaximize x + missing",
-        "var x in 0..1\\nforbid x < 1e999",
+        "var x in 0..1\nmaximize x + missing",
+        "var x in 0..1\nforbid x < 1e999",
     ):
         try:
             load(invalid_source)
