@@ -1232,6 +1232,65 @@ def tests():
     quoted_quote, _, _ = load("var x in 1..3\nforbid x == '1#2' # trailing comment")
     assert quoted_quote.count() == 3
 
+    # Public API validation must fail before partially mutating a world.
+    stable = World("stable").var("kept", (1, 2))
+    try:
+        stable.vars(("new", "new"), (3, 4))
+        raise AssertionError("duplicate variable names were accepted")
+    except ValueError:
+        pass
+    assert list(stable._dom) == ["kept"]
+    for invalid_predicate in (None, 1, "callable"):
+        try:
+            stable.forbid("kept", invalid_predicate)
+            raise AssertionError("non-callable forbid predicate was accepted")
+        except TypeError:
+            pass
+        try:
+            stable.require("kept", invalid_predicate)
+            raise AssertionError("non-callable require predicate was accepted")
+        except TypeError:
+            pass
+    for invalid_score in (None, 1):
+        try:
+            stable.best(invalid_score)
+            raise AssertionError("non-callable score was accepted")
+        except TypeError:
+            pass
+    try:
+        stable.merge({})
+        raise AssertionError("merge accepted a non-World operand")
+    except TypeError:
+        pass
+    try:
+        stable.forbid_values("missing", [1])
+        raise AssertionError("forbid_values accepted an undeclared variable")
+    except KeyError:
+        pass
+
+    # Forbid parsing accepts general whitespace but rejects ambiguous or
+    # malformed declarations, duplicate variables, and non-finite literals.
+    spaced, _, _ = load("world   spaced\\nvar\\tx y\\tin\\t0..1\\nrequire\\tx != y")
+    assert spaced.count() == 2
+    for invalid_source in (
+        "var x-x in 0..1",
+        "var class in 0..1",
+        "var abs in 0..1",
+        "var x x in 0..1",
+        "var x in 0..1\\nvar x in 2..3",
+        "world one\\nworld two",
+        "all_different",
+        "require",
+        "maximize",
+        "var x in 0..1\\nmaximize x + missing",
+        "var x in 0..1\\nforbid x < 1e999",
+    ):
+        try:
+            load(invalid_source)
+            raise AssertionError(f"invalid Forbid source was accepted: {invalid_source!r}")
+        except (ValueError, SyntaxError):
+            pass
+
     # the Forbid language
     out = []
     run_text(KNAPSACK_TEXT, out.append)
