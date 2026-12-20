@@ -183,6 +183,10 @@ class World:
 
     # ---- declaring the space -------------------------------------------------
     def var(self, name, domain):
+        try:
+            hash(name)
+        except TypeError as error:
+            raise TypeError("variable names must be hashable") from error
         values = []
         for value in domain:
             if len(values) >= MAX_DOMAIN_VALUES:
@@ -190,7 +194,8 @@ class World:
                     f"domain for {name!r} exceeds MAX_DOMAIN_VALUES ({MAX_DOMAIN_VALUES})"
                 )
             values.append(value)
-        self._dom[name] = frozenset(values)
+        materialized = frozenset(values)
+        self._dom[name] = materialized
         return self
 
     def vars(self, names, domain):
@@ -205,12 +210,14 @@ class World:
                 )
             values.append(value)
         values = tuple(values)
-        # Validate keys before mutating the world so a bad name cannot leave
-        # a partially declared variable group behind.
-        for name in names:
-            hash(name)
-        for name in names:
-            self.var(name, values)
+        # Validate and materialize everything before changing the world.
+        if len(set(names)) != len(names):
+            raise ValueError("variable names in vars() must be unique")
+        try:
+            materialized = frozenset(values)
+        except TypeError as error:
+            raise TypeError("domain values must be hashable") from error
+        self._dom.update((name, materialized) for name in names)
         return self
 
     def _scope(self, scope):
@@ -225,11 +232,15 @@ class World:
     # ---- the Chisel: forbidding ---------------------------------------------
     def forbid(self, scope, pred, label=None):
         """Worlds where pred(*values_of_scope) is True do not exist."""
+        if not callable(pred):
+            raise TypeError("pred must be callable")
         self._cons.append(_Forbid(self._scope(scope), pred, label))
         return self
 
     def require(self, scope, pred, label=None):
         """Sugar: forbid everything where pred is False."""
+        if not callable(pred):
+            raise TypeError("pred must be callable")
         return self.forbid(scope, lambda *a: not pred(*a), label)
 
     def all_different(self, names, label=None):
@@ -252,7 +263,10 @@ class World:
         return self
 
     def forbid_values(self, name, values):
-        self._dom[name] = self._dom[name] - frozenset(values)
+        if name not in self._dom:
+            raise KeyError(f"undeclared variable {name!r}")
+        excluded = frozenset(values)
+        self._dom[name] = self._dom[name] - excluded
         return self
 
     # ---- propagation ----------------------------------------------------------
@@ -357,6 +371,10 @@ class World:
 
     def best(self, score, maximize=True, limit=None):
         """Exhaustively pick the best world by an arbitrary score(world)."""
+        if not callable(score):
+            raise TypeError("score must be callable")
+        if not isinstance(maximize, bool):
+            raise TypeError("maximize must be a bool")
         pick, top = None, None
         for w in self.carve(limit):
             s = score(w)
@@ -504,6 +522,8 @@ class World:
 
     def merge(self, other, name=None):
         """Intersection of two realities: variables meet, constraints add up."""
+        if not isinstance(other, World):
+            raise TypeError("other must be a World")
         m = World(name or f"{self.name}∩{other.name}")
         # Preserve declaration order instead of iterating a set: variable
         # order breaks ties in MRV search and therefore affects first().
@@ -576,6 +596,8 @@ def _compile(expr: str, declared):
                 raise ValueError(f"constant type not allowed in expression: {expr!r}")
             if type(value) is int and value.bit_length() > 256:
                 raise ValueError("integer literal exceeds 256 bits")
+            if type(value) is float and not math.isfinite(value):
+                raise ValueError("floating-point literals must be finite")
         if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow):
             if not isinstance(n.right, ast.Constant) or type(n.right.value) is not int or abs(n.right.value) > 16:
                 raise ValueError("exponent must be an integer literal between -16 and 16")
@@ -680,20 +702,38 @@ def load(text: str):
     """
     if not isinstance(text, str):
         raise TypeError("Forbid source must be a string")
-    if len(text.encode("utf-8")) > MAX_SOURCE_BYTES:
+    try:
+        source_size = len(text.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise ValueError("Forbid source must be valid UTF-8 text") from error
+    if source_size > MAX_SOURCE_BYTES:
         raise ValueError(f"Forbid source exceeds the {MAX_SOURCE_BYTES}-byte limit")
+    import keyword
     w, goal, objective = World("world"), "first", None
+    world_seen = False
     for raw in text.splitlines():
         line = _strip_comment(raw).strip()
         if not line:
             continue
-        kw, _, rest = line.partition(" ")
+        parts = line.split(None, 1)
+        kw, rest = parts[0], parts[1] if len(parts) == 2 else ""
         if kw == "world":
+            if world_seen or not rest.strip():
+                raise ValueError("world syntax is: world NAME (once per file)")
             w.name = rest.strip()
+            world_seen = True
         elif kw == "var":
             names, separator, dom = rest.partition(" in ")
-            if not separator or not names.split():
+            identifiers = names.split()
+            if not separator or not identifiers:
                 raise ValueError("var syntax is: var NAME [NAME ...] in LOW..HIGH")
+            if any(not name.isidentifier() or keyword.iskeyword(name)
+                   or name in _SAFE_CALLS for name in identifiers):
+                raise ValueError("variable names must be valid, non-keyword identifiers")
+            if len(set(identifiers)) != len(identifiers):
+                raise ValueError("variable names in a declaration must be unique")
+            if any(name in w._dom for name in identifiers):
+                raise ValueError("a variable may only be declared once")
             bounds = dom.strip().split("..")
             if len(bounds) != 2:
                 raise ValueError("variable domain must use LOW..HIGH")
@@ -707,8 +747,13 @@ def load(text: str):
                 )
             w.vars(names.split(), range(lo, hi + 1))
         elif kw == "all_different":
-            w.all_different(rest.split())
+            names = rest.split()
+            if not names:
+                raise ValueError("all_different requires at least one variable")
+            w.all_different(names)
         elif kw in ("forbid", "require"):
+            if not rest.strip():
+                raise ValueError(f"{kw} requires an expression")
             if kw == "require" and _try_linear(w, rest):
                 continue
             scope, fn = _compile(rest, w._dom)
@@ -716,7 +761,13 @@ def load(text: str):
         elif kw in ("maximize", "minimize"):
             # Keep the constant term so reported optimum values match the
             # expression written by the user, not only its variable terms.
+            if not rest.strip():
+                raise ValueError(f"{kw} requires a linear objective")
             terms = _linear(ast.parse(rest.strip(), mode="eval"))
+            if any(variable is not None and variable not in w._dom for variable in terms):
+                raise ValueError("objective references an undeclared variable")
+            if any(not _finite_number(value) for value in terms.values()):
+                raise ValueError("objective coefficients must be finite real numbers")
             objective = (terms, kw == "maximize")
         elif kw == "solve":
             goal = rest.strip() or "first"
