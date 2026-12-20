@@ -749,7 +749,7 @@ def load(text: str):
                 raise ValueError(
                     f"variable domain exceeds MAX_DOMAIN_VALUES ({MAX_DOMAIN_VALUES})"
                 )
-            w.vars(names.split(), range(lo, hi + 1))
+            w.vars(identifiers, range(lo, hi + 1))
         elif kw == "all_different":
             names = rest.split()
             if not names:
