@@ -1,5 +1,9 @@
 # NIHIL
 
+<p align="center">
+  <img src="docs/architecture.svg" alt="Declarative constraint execution" width="100%">
+</p>
+
 A finite-domain constraint solver with propagation, bounded search, and linear optimization.
 
 NIHIL models problems as finite variable domains plus constraints. Propagation removes values that cannot participate in a solution; search explores the remaining assignments. The implementation is dependency-free Python.
