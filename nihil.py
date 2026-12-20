@@ -194,8 +194,23 @@ class World:
         return self
 
     def vars(self, names, domain):
-        for n in names:
-            self.var(n, domain)
+        # Materialize the shared domain once: callers may pass a one-shot
+        # iterator, which must produce the same values for every variable.
+        names = tuple(names)
+        values = []
+        for value in domain:
+            if len(values) >= MAX_DOMAIN_VALUES:
+                raise ValueError(
+                    f"domain exceeds MAX_DOMAIN_VALUES ({MAX_DOMAIN_VALUES})"
+                )
+            values.append(value)
+        values = tuple(values)
+        # Validate keys before mutating the world so a bad name cannot leave
+        # a partially declared variable group behind.
+        for name in names:
+            hash(name)
+        for name in names:
+            self.var(name, values)
         return self
 
     def _scope(self, scope):
@@ -355,6 +370,10 @@ class World:
         Bounds come from the LP relaxation of every linear constraint (Dantzig
         fractional bound); branching splits on the critical (fractional) variable.
         """
+        if not isinstance(objective, dict):
+            raise TypeError("objective must be a dict mapping variables to coefficients")
+        if not isinstance(maximize, bool):
+            raise TypeError("maximize must be a bool")
         self.stats = {"nodes": 0, "fails": 0, "seconds": 0.0}
         t0 = time.perf_counter()
         offset = objective.get(None, 0)
@@ -659,6 +678,8 @@ def load(text: str):
         maximize 4*a + 5*b + 6*c
         solve first            # first | count | all
     """
+    if not isinstance(text, str):
+        raise TypeError("Forbid source must be a string")
     if len(text.encode("utf-8")) > MAX_SOURCE_BYTES:
         raise ValueError(f"Forbid source exceeds the {MAX_SOURCE_BYTES}-byte limit")
     w, goal, objective = World("world"), "first", None
@@ -701,6 +722,8 @@ def load(text: str):
             goal = rest.strip() or "first"
         else:
             raise ValueError(f"unknown statement: {line!r}")
+    if goal not in {"first", "count", "all"}:
+        raise ValueError("solve goal must be 'first', 'count' or 'all'")
     return w, goal, objective
 
 
@@ -952,6 +975,54 @@ def tests():
         assert sum(wt[int(v[1:])] * x for v, x in sol.items()) <= cap
         sol2, val2 = k.optimize({v: -c for v, c in obj.items()}, maximize=False)
         assert val2 == -dp[cap]
+    # Differential optimization checks cover negative domains, mixed-sign
+    # coefficients, and all supported linear operators against brute force.
+    optimization_rng = random.Random(0x4F505449)
+    optimization_domain = tuple(range(-2, 4))
+    optimization_names = ("oa", "ob", "oc", "od")
+    for case in range(32):
+        coefficients = {
+            name: optimization_rng.randint(-3, 3)
+            for name in optimization_names
+        }
+        if not any(coefficients.values()):
+            coefficients["oa"] = 1
+        operator = optimization_rng.choice(("<=", ">=", "=="))
+        rhs = optimization_rng.randint(-8, 8)
+        objective = {
+            name: optimization_rng.randint(-5, 5)
+            for name in optimization_names
+        }
+        objective[None] = optimization_rng.randint(-9, 9)
+        candidate = World(f"optimization-differential-{case}").vars(
+            optimization_names, optimization_domain
+        ).linear(coefficients, operator, rhs)
+        feasible_values = []
+        for values in product(optimization_domain, repeat=len(optimization_names)):
+            total = sum(coefficients[name] * value
+                        for name, value in zip(optimization_names, values))
+            valid = (
+                total <= rhs if operator == "<="
+                else total >= rhs if operator == ">="
+                else total == rhs
+            )
+            if valid:
+                feasible_values.append(
+                    sum(objective[name] * value
+                        for name, value in zip(optimization_names, values))
+                    + objective[None]
+                )
+        for maximize in (True, False):
+            solution, actual = candidate.optimize(objective, maximize=maximize)
+            expected = (
+                (max(feasible_values) if maximize else min(feasible_values))
+                if feasible_values else None
+            )
+            assert actual == expected, (
+                case, coefficients, operator, rhs, objective,
+                maximize, actual, expected, solution
+            )
+
     # Deep searches must not mutate the process-global recursion limit or
     # depend on Python's recursive call stack.
     import sys
@@ -1023,6 +1094,45 @@ def tests():
         raise AssertionError("oversized API domain was accepted")
     except ValueError as exc:
         assert "MAX_DOMAIN_VALUES" in str(exc)
+
+    # vars() must reuse one-shot iterables for every variable and fail
+    # atomically when the shared domain exceeds the materialization cap.
+    generated = World("generator-domain").vars(
+        ("x", "y"), (value for value in (1, 2, 3))
+    )
+    assert generated._dom["x"] == generated._dom["y"] == frozenset((1, 2, 3))
+    assert generated.count() == 9
+    atomic = World("atomic-vars").var("existing", (0, 1))
+    try:
+        atomic.vars(("new", "also_new"), range(MAX_DOMAIN_VALUES + 1))
+        raise AssertionError("vars accepted an oversized shared domain")
+    except ValueError as exc:
+        assert "MAX_DOMAIN_VALUES" in str(exc)
+    assert "new" not in atomic._dom and "also_new" not in atomic._dom
+
+    # Public optimization inputs and DSL solve goals are validated explicitly.
+    for invalid_objective in (None, [], "x"):
+        try:
+            World("bad-objective").optimize(invalid_objective)
+            raise AssertionError("invalid objective container was accepted")
+        except TypeError:
+            pass
+    try:
+        World("bad-direction").optimize({}, maximize=1)
+        raise AssertionError("non-boolean optimization direction was accepted")
+    except TypeError:
+        pass
+    for invalid_goal in ("solve", "best", "unknown"):
+        try:
+            load(f"solve {invalid_goal}")
+            raise AssertionError(f"invalid solve goal was accepted: {invalid_goal}")
+        except ValueError:
+            pass
+    try:
+        load(None)
+        raise AssertionError("non-string Forbid source was accepted")
+    except TypeError:
+        pass
     for source in (
         f"var x in 0..{MAX_DOMAIN_VALUES}",
         "var x in 3..1",
