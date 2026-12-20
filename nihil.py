@@ -975,6 +975,54 @@ def tests():
         assert sum(wt[int(v[1:])] * x for v, x in sol.items()) <= cap
         sol2, val2 = k.optimize({v: -c for v, c in obj.items()}, maximize=False)
         assert val2 == -dp[cap]
+    # Differential optimization checks cover negative domains, mixed-sign
+    # coefficients, and all supported linear operators against brute force.
+    optimization_rng = random.Random(0x4F505449)
+    optimization_domain = tuple(range(-2, 4))
+    optimization_names = ("oa", "ob", "oc", "od")
+    for case in range(32):
+        coefficients = {
+            name: optimization_rng.randint(-3, 3)
+            for name in optimization_names
+        }
+        if not any(coefficients.values()):
+            coefficients["oa"] = 1
+        operator = optimization_rng.choice(("<=", ">=", "=="))
+        rhs = optimization_rng.randint(-8, 8)
+        objective = {
+            name: optimization_rng.randint(-5, 5)
+            for name in optimization_names
+        }
+        objective[None] = optimization_rng.randint(-9, 9)
+        candidate = World(f"optimization-differential-{case}").vars(
+            optimization_names, optimization_domain
+        ).linear(coefficients, operator, rhs)
+        feasible_values = []
+        for values in product(optimization_domain, repeat=len(optimization_names)):
+            total = sum(coefficients[name] * value
+                        for name, value in zip(optimization_names, values))
+            valid = (
+                total <= rhs if operator == "<="
+                else total >= rhs if operator == ">="
+                else total == rhs
+            )
+            if valid:
+                feasible_values.append(
+                    sum(objective[name] * value
+                        for name, value in zip(optimization_names, values))
+                    + objective[None]
+                )
+        for maximize in (True, False):
+            solution, actual = candidate.optimize(objective, maximize=maximize)
+            expected = (
+                (max(feasible_values) if maximize else min(feasible_values))
+                if feasible_values else None
+            )
+            assert actual == expected, (
+                case, coefficients, operator, rhs, objective,
+                maximize, actual, expected, solution
+            )
+
     # Deep searches must not mutate the process-global recursion limit or
     # depend on Python's recursive call stack.
     import sys
