@@ -723,10 +723,14 @@ def load(text: str):
             w.name = rest.strip()
             world_seen = True
         elif kw == "var":
-            names, separator, dom = rest.partition(" in ")
-            identifiers = names.split()
-            if not separator or not identifiers:
+            tokens = rest.split()
+            if "in" not in tokens:
                 raise ValueError("var syntax is: var NAME [NAME ...] in LOW..HIGH")
+            in_index = tokens.index("in")
+            identifiers = tokens[:in_index]
+            if not identifiers or in_index != len(tokens) - 2:
+                raise ValueError("var syntax is: var NAME [NAME ...] in LOW..HIGH")
+            dom = tokens[-1]
             if any(not name.isidentifier() or keyword.iskeyword(name)
                    or name in _SAFE_CALLS for name in identifiers):
                 raise ValueError("variable names must be valid, non-keyword identifiers")
