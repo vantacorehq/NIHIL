@@ -187,6 +187,8 @@ class World:
             hash(name)
         except TypeError as error:
             raise TypeError("variable names must be hashable") from error
+        if name in self._dom:
+            raise ValueError(f"variable {name!r} is already declared")
         values = []
         for value in domain:
             if len(values) >= MAX_DOMAIN_VALUES:
@@ -1005,6 +1007,13 @@ def tests():
     assert map_colouring().count() == 18
     assert magic_square(3).count() == 8
     assert World("e").var("x", [1, 2]).forbid("x", lambda x: True).first() is None
+    redeclared = World("redeclared").var("x", [1, 2]).require("x", lambda x: x == 1)
+    try:
+        redeclared.var("x", [2])
+        raise AssertionError("var() silently replaced an existing variable domain")
+    except ValueError:
+        pass
+    assert redeclared.first() == {"x": 1}
     A = World("A").var("x", range(1, 9)).forbid("x", lambda x: x % 2 == 1)
     B = A.branch().forbid("x", lambda x: x < 4)
     assert sorted(w["x"] for w in A.merge(B).carve()) == [4, 6, 8]
